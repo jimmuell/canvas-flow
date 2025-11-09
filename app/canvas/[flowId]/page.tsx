@@ -6,6 +6,7 @@ import { useState, useEffect, useCallback, useRef } from "react"
 import { useRouter, useParams } from "next/navigation"
 import { CanvasHeader } from "@/components/canvas-header"
 import { InspectorPanel } from "@/components/inspector-panel"
+import { NodePropertiesPanel } from "@/components/node-properties-panel"
 import { FlowCanvas } from "@/components/flow-canvas"
 import { PreviewModal } from "@/components/preview-modal"
 import { getCurrentUser, getFlow, updateFlow, updateFlowName, updateFlowViewport } from "@/lib/auth"
@@ -150,45 +151,6 @@ export default function CanvasPage() {
     setSelectedType("canvas")
   }
 
-  const handleSave = () => {
-    if (selectedType === "node" && selectedNode) {
-      setNodes((nds) =>
-        nds.map((node) => {
-          if (node.id === selectedNode) {
-            return {
-              ...node,
-              data: {
-                ...node.data,
-                label: tempLabel,
-                backgroundColor: tempBgColor,
-                buttonLabel: tempButtonLabel,
-                buttonTextColor: tempButtonTextColor,
-                buttonBgColor: tempButtonBgColor,
-              },
-              style: { ...node.style, backgroundColor: tempBgColor },
-            }
-          }
-          return node
-        }),
-      )
-    }
-  }
-
-  const handleDiscard = () => {
-    if (selectedType === "node" && selectedNode) {
-      const node = nodes.find((n) => n.id === selectedNode)
-      if (node) {
-        setTempLabel((node.data.label as string) || "")
-        setTempBgColor(node.style?.backgroundColor || "#ffffff")
-        setTempFormFields((node.data.formFields as FormField[]) || [])
-        setTempConditions((node.data.conditions as NodeCondition[]) || [])
-        setTempButtonLabel((node.data.buttonLabel as string) || "")
-        setTempButtonTextColor((node.data.buttonTextColor as string) || "#000000")
-        setTempButtonBgColor((node.data.buttonBgColor as string) || "#ffffff")
-      }
-    }
-  }
-
   const handleAutoLayout = useCallback(() => {
     const { nodes: layoutedNodes, edges: layoutedEdges } = getLayoutedElements(nodes, edges, layoutDirection)
     setNodes(layoutedNodes)
@@ -199,6 +161,47 @@ export default function CanvasPage() {
       description: `Nodes arranged in ${layoutDirection === "TB" ? "top-to-bottom" : "left-to-right"} layout.`,
     })
   }, [nodes, edges, layoutDirection, setNodes, setEdges, toast])
+
+  const handleLabelChange = (value: string) => {
+    setTempLabel(value)
+    if (selectedType === "node" && selectedNode) {
+      setNodes((nds) =>
+        nds.map((node) => {
+          if (node.id === selectedNode) {
+            return {
+              ...node,
+              data: {
+                ...node.data,
+                label: value,
+              },
+            }
+          }
+          return node
+        }),
+      )
+    }
+  }
+
+  const handleBgColorChange = (value: string) => {
+    setTempBgColor(value)
+    if (selectedType === "node" && selectedNode) {
+      setNodes((nds) =>
+        nds.map((node) => {
+          if (node.id === selectedNode) {
+            return {
+              ...node,
+              data: {
+                ...node.data,
+                backgroundColor: value,
+              },
+              style: { ...node.style, backgroundColor: value },
+            }
+          }
+          return node
+        }),
+      )
+    }
+  }
 
   const selectedNodeData = selectedNode ? nodes.find((n) => n.id === selectedNode) : null
 
@@ -300,6 +303,39 @@ export default function CanvasPage() {
     }
   }
 
+  const handleDeleteNode = () => {
+    if (selectedType === "node" && selectedNode) {
+      // Don't allow deletion of input/output nodes
+      const nodeToDelete = nodes.find((n) => n.id === selectedNode)
+      if (nodeToDelete?.type === "input" || nodeToDelete?.type === "output") {
+        toast({
+          title: "Cannot Delete",
+          description: "Start and End nodes cannot be deleted.",
+          variant: "destructive",
+        })
+        return
+      }
+
+      // Remove the node and its connected edges
+      setNodes((nds) => nds.filter((n) => n.id !== selectedNode))
+      setEdges((eds) => eds.filter((e) => e.source !== selectedNode && e.target !== selectedNode))
+      
+      // Close the properties panel and reset selection
+      setSelectedNode(null)
+      setSelectedType("canvas")
+
+      toast({
+        title: "Node Deleted",
+        description: "The node and its connections have been removed.",
+      })
+    }
+  }
+
+  const handleCloseNodePanel = () => {
+    setSelectedNode(null)
+    setSelectedType("canvas")
+  }
+
   const [tempButtonLabel, setTempButtonLabel] = useState("")
   const [tempButtonTextColor, setTempButtonTextColor] = useState("#000000")
   const [tempButtonBgColor, setTempButtonBgColor] = useState("#ffffff")
@@ -335,30 +371,11 @@ export default function CanvasPage() {
           <InspectorPanel
             selectedType={selectedType}
             selectedNode={selectedNode}
-            tempLabel={tempLabel}
-            tempBgColor={tempBgColor}
-            nodePosition={selectedNodeData?.position ?? null}
-            nodeWidth={selectedNodeData?.measured?.width ?? null}
-            nodeHeight={selectedNodeData?.measured?.height ?? null}
-            nodeType={selectedNodeData?.type ?? null}
-            formFields={tempFormFields}
-            conditions={tempConditions}
             allNodes={nodes}
-            allEdges={edges}
-            onFormFieldsChange={setTempFormFields}
-            onConditionsChange={setTempConditions}
             layoutDirection={layoutDirection}
             onLayoutDirectionChange={setLayoutDirection}
-            onLabelChange={setTempLabel}
-            onBgColorChange={setTempBgColor}
-            onSave={handleSave}
-            onDiscard={handleDiscard}
             onAddNode={handleAddNode}
             onAutoLayout={handleAutoLayout}
-            onConfettiChange={handleConfettiChange}
-            onButtonLabelChange={handleButtonLabelChange}
-            onButtonTextColorChange={handleButtonTextColorChange}
-            onButtonBgColorChange={handleButtonBgColorChange}
           />
         </ResizablePanel>
 
@@ -378,6 +395,31 @@ export default function CanvasPage() {
           />
         </ResizablePanel>
       </ResizablePanelGroup>
+
+      <NodePropertiesPanel
+        isOpen={selectedType === "node"}
+        selectedNode={selectedNode}
+        tempLabel={tempLabel}
+        tempBgColor={tempBgColor}
+        nodePosition={selectedNodeData?.position ?? null}
+        nodeWidth={selectedNodeData?.measured?.width ?? null}
+        nodeHeight={selectedNodeData?.measured?.height ?? null}
+        nodeType={selectedNodeData?.type ?? null}
+        formFields={tempFormFields}
+        conditions={tempConditions}
+        allNodes={nodes}
+        allEdges={edges}
+        onFormFieldsChange={setTempFormFields}
+        onConditionsChange={setTempConditions}
+        onLabelChange={handleLabelChange}
+        onBgColorChange={handleBgColorChange}
+        onClose={handleCloseNodePanel}
+        onDeleteNode={handleDeleteNode}
+        onConfettiChange={handleConfettiChange}
+        onButtonLabelChange={handleButtonLabelChange}
+        onButtonTextColorChange={handleButtonTextColorChange}
+        onButtonBgColorChange={handleButtonBgColorChange}
+      />
 
       <PreviewModal
         open={isPreviewOpen}
